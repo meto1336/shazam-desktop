@@ -66,7 +66,10 @@ class HoverButton(QAbstractButton):
 
     def hideEvent(self, event: QHideEvent) -> None:
         super().hideEvent(event)
-        self._hover_animation.stop()
+        animation = getattr(self, "_hover_animation", None)
+        if animation is None:  # hidden while Python is tearing the widget down
+            return
+        animation.stop()
         self._hovered = False
         self._hover = 0.0
 

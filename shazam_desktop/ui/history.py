@@ -4,17 +4,30 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QPainter, QPaintEvent
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QHideEvent,
+    QPainter,
+    QPaintEvent,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from shazam_desktop.recognition.models import Track
+from shazam_desktop.ui.buttons import TextButton
 from shazam_desktop.ui.hover import HoverButton, faded
 from shazam_desktop.ui.icons import Icon, paint_icon
 from shazam_desktop.ui.theme import Theme, system_font
 
 ROW_HEIGHT = 46
 _COPIED_MS = 1200
+_CONFIRM_MS = 3000
+_FOOTER_HEIGHT = 40
+_CLEAR = "Clear history"
+_CONFIRM = "Click again to clear"
 
 
 class HistoryRow(HoverButton):
@@ -72,6 +85,8 @@ class HistoryRow(HoverButton):
 
 
 class HistoryView(QScrollArea):
+    clear_requested = Signal()
+
     def __init__(self, theme: Theme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
@@ -92,6 +107,14 @@ class HistoryView(QScrollArea):
         self.setWidget(content)
         content.setAutoFillBackground(False)
         self._rows: list[HistoryRow] = []
+        self.setViewportMargins(0, 0, 0, _FOOTER_HEIGHT)
+        self._clear = TextButton(_CLEAR, theme, self)
+        self._clear.hide()
+        self._clear.clicked.connect(self._on_clear)
+        self._confirm = QTimer(self)
+        self._confirm.setSingleShot(True)
+        self._confirm.setInterval(_CONFIRM_MS)
+        self._confirm.timeout.connect(self._disarm)
         self.set_theme(theme)
 
     @property
@@ -113,6 +136,46 @@ class HistoryView(QScrollArea):
         )
         for row in self._rows:
             row.set_theme(theme)
+        self._clear.set_theme(theme)
+
+    @property
+    def clear_button(self) -> TextButton:
+        return self._clear
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._place_clear()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        super().hideEvent(event)
+        self._disarm()
+
+    def _place_clear(self) -> None:
+        size = self._clear.sizeHint()
+        self._clear.setGeometry(
+            (self.width() - size.width()) // 2,
+            self.height() - size.height() - 2,
+            size.width(),
+            size.height(),
+        )
+
+    def _on_clear(self) -> None:
+        # Two clicks, so that one stray click does not wipe the list.
+        if not self._confirm.isActive():
+            self._confirm.start()
+            self._set_clear_text(_CONFIRM)
+            return
+        self._disarm()
+        self.clear_requested.emit()
+
+    def _disarm(self) -> None:
+        self._confirm.stop()
+        self._set_clear_text(_CLEAR)
+
+    def _set_clear_text(self, text: str) -> None:
+        self._clear.setText(text)
+        self._place_clear()
+        self._clear.update()
 
     def set_tracks(self, tracks: Sequence[Track]) -> None:
         for row in self._rows:
@@ -122,4 +185,6 @@ class HistoryView(QScrollArea):
         for index, row in enumerate(self._rows):
             self._layout.insertWidget(index, row)
         self._empty.setVisible(not self._rows)
+        self._disarm()
+        self._clear.setVisible(bool(self._rows))
         self.verticalScrollBar().setValue(0)

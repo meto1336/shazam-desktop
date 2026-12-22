@@ -33,6 +33,13 @@ class HistoryStore:
             old for old in self._tracks if (old.title, old.artist) != (track.title, track.artist)
         ]
         self._tracks = [track, *others][:MAX_TRACKS]
+        self._persist()
+
+    def clear(self) -> None:
+        self._tracks = []
+        self._persist()
+
+    def _persist(self) -> None:
         try:
             self._save()
         except OSError:

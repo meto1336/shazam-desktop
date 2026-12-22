@@ -51,8 +51,8 @@ from shazam_desktop.ui.status import LevelMeter, ShimmerLabel
 from shazam_desktop.ui.surface import SHADOW_MARGIN, SurfaceMode, paint_surface
 from shazam_desktop.ui.theme import Theme, build_theme, system_font
 
-BODY_WIDTH = 320
-BODY_HEIGHT = 380
+BODY_WIDTH = 340
+BODY_HEIGHT = 404
 RADIUS = 24.0
 PAD = 16
 HEADER_HEIGHT = 44
@@ -60,8 +60,8 @@ FOOTER_HEIGHT = 32
 FOOTER_INSET = 14
 MAIN_SIZE_HERO = 144
 MAIN_SIZE_FOOTER = 52
-HERO_CENTRE_Y = 152
-COVER_TOP = 52
+HERO_CENTRE_Y = 164
+COVER_TOP = 60
 
 
 class View(Enum):
@@ -141,6 +141,7 @@ class MainWindow(QWidget):
             8, HEADER_HEIGHT + 4, BODY_WIDTH - 16, BODY_HEIGHT - HEADER_HEIGHT - 12
         )
         self._history_view.hide()
+        self._history_view.clear_requested.connect(self._controller.clear_history)
         self._identify_tab = TabButton("Identify", self._theme, self._body)
         self._history_tab = TabButton("History", self._theme, self._body)
         self._identify_tab.setChecked(True)
@@ -180,7 +181,7 @@ class MainWindow(QWidget):
         self._track(self._meter)
 
         width = BODY_WIDTH - 2 * PAD
-        self._status_group.setGeometry(PAD, 240, width, 72)
+        self._status_group.setGeometry(PAD, 252, width, 72)
         self._status.setGeometry(0, 0, width, 24)
         self._meter.move((width - self._meter.width()) // 2, 36)
 
@@ -204,17 +205,17 @@ class MainWindow(QWidget):
         self._error_layer = QWidget(self._page)
         self._error_layer.setGeometry(0, 0, BODY_WIDTH, BODY_HEIGHT)
         self._error_icon = GlyphView(Icon.WARNING, 56, self._error_layer)
-        self._error_icon.move((BODY_WIDTH - 56) // 2, 96)
+        self._error_icon.move((BODY_WIDTH - 56) // 2, 108)
         width = BODY_WIDTH - 4 * PAD
         self._error_title = QLabel(self._error_layer)
         self._error_title.setFont(system_font(QFont.Weight.DemiBold))
         self._error_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._error_title.setGeometry(2 * PAD, 172, width, 24)
+        self._error_title.setGeometry(2 * PAD, 184, width, 24)
         self._error_hint = QLabel(self._error_layer)
         self._error_hint.setFont(system_font())
         self._error_hint.setWordWrap(True)
         self._error_hint.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-        self._error_hint.setGeometry(2 * PAD, 200, width, 60)
+        self._error_hint.setGeometry(2 * PAD, 212, width, 60)
 
     def _build_controls(self) -> None:
         self._main = RoundButton(self._theme, self._page)
@@ -467,9 +468,9 @@ class MainWindow(QWidget):
 
     def _open_source_menu(self) -> None:
         self._menu.refresh()
-        size = self._menu.sizeHint()
-        corner = self._source.mapToGlobal(QPoint(self._source.width(), self._source.height() + 4))
-        self._menu.popup(QPoint(corner.x() - size.width(), corner.y()))
+        size = self._menu.sizeHint().expandedTo(self._menu.minimumSize())
+        centre = self._body.mapToGlobal(self._body.rect().center())
+        self._menu.popup(centre - QPoint(size.width() // 2, size.height() // 2))
 
     # ------------------------------------------------------------------ Qt events
 

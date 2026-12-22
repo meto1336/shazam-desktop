@@ -130,3 +130,28 @@ def test_only_one_page_shows_when_a_run_starts_elsewhere(
         tabs[name].click()
         assert checked() == [name]
         assert sum(page.isVisible() for page in pages) == 1
+
+
+def test_clearing_the_history_takes_two_clicks(window: MainWindow) -> None:
+    view = window.findChild(HistoryView)
+    assert view is not None
+    window._controller._history.add(TRACK)
+    window._controller.history_changed.emit()
+    {tab.text(): tab for tab in window.findChildren(TabButton)}["History"].click()
+    assert view.clear_button.isVisible()
+    view.clear_button.click()
+    assert len(view.rows) == 1
+    view.clear_button.click()
+    assert view.rows == []
+    assert window._controller.history == ()
+    assert not view.clear_button.isVisible()
+
+
+def test_source_menu_opens_in_the_middle_of_the_window(window: MainWindow) -> None:
+    window._open_source_menu()
+    menu = window._menu
+    centre = window._body.mapToGlobal(window._body.rect().center())
+    offset = menu.geometry().center() - centre
+    assert abs(offset.x()) <= 1
+    assert abs(offset.y()) <= 1
+    menu.close()

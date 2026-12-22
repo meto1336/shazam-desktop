@@ -64,6 +64,10 @@ class Controller(QObject):
     def history(self) -> tuple[Track, ...]:
         return self._history.tracks
 
+    def clear_history(self) -> None:
+        self._history.clear()
+        self.history_changed.emit()
+
     def sources(self) -> SourceCatalog:
         return self._backend.list_sources()
 

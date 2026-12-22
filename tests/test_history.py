@@ -26,3 +26,11 @@ def test_a_repeat_moves_to_the_top(tmp_path: Path) -> None:
 def test_a_damaged_file_is_ignored(tmp_path: Path) -> None:
     (tmp_path / "history.json").write_text("{nonsense", encoding="utf-8")
     assert HistoryStore(tmp_path / "history.json").tracks == ()
+
+
+def test_clear_survives_a_restart(tmp_path: Path) -> None:
+    store = HistoryStore(tmp_path / "history.json")
+    store.add(Track("song", "artist", None))
+    store.clear()
+    assert store.tracks == ()
+    assert HistoryStore(tmp_path / "history.json").tracks == ()

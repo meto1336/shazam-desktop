@@ -95,7 +95,7 @@ python -m shazam_desktop
 - **–** minimizes the window. **×** closes it; the app stays in the tray, where **Quit** ends it.
   Without a tray, × quits.
 - The **Settings** tab sets the theme, always on top, and whether × hides to the tray or quits.
-- The **History** tab lists your last 10 recognized songs; click one to copy it.
+- The **History** tab lists your last 10 recognized songs; click one to copy it. **Clear history** (click twice) empties the list.
 - Click the result title or artist (or its copy icon) to copy it.
 - The chevron next to the source name opens the source menu: Microphone, each input device,
   System Audio. The choice is saved.

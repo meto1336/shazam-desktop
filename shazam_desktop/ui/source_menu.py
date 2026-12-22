@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QAction, QColor, QPainter, QPaintEvent
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QMenu, QStyleFactory, QWidget
 
 from shazam_desktop.audio.sources import AudioSource, SourceKind
 from shazam_desktop.controller import Controller
@@ -30,6 +30,11 @@ class SourceMenu(QMenu):
 
         Only the in-window menu does this; the tray submenu stays native.
         """
+        if self._theme is None:
+            # The Windows 11 style adds its own square panel behind a styled menu.
+            style = QStyleFactory.create("Fusion")
+            style.setParent(self)
+            self.setStyle(style)
         self._theme = theme
         # A translucent frameless popup, so nothing square shows behind the corners.
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
