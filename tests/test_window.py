@@ -1,4 +1,4 @@
-"""Smoke test: the window follows the state graph and keeps its size contract."""
+"""Smoke test: the window follows the state graph and keeps its size; title-bar buttons work."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from shazam_desktop.errors import ErrorKind
 from shazam_desktop.settings.config import SettingsStore
 from shazam_desktop.state import Phase, State
 from shazam_desktop.ui.accessibility import SystemPreferences
-from shazam_desktop.ui.window import BODY_WIDTH, CARD_HEIGHT, PILL_HEIGHT, MainWindow
+from shazam_desktop.ui.buttons import WindowButton
+from shazam_desktop.ui.window import BODY_HEIGHT, BODY_WIDTH, MainWindow
 from tests.fakes import TRACK, FakeBackend, ScriptedRecognizer
 
 
@@ -31,29 +32,34 @@ def body_size(window: MainWindow) -> tuple[int, int]:
     return BODY_WIDTH, window.height() - 2 * margin
 
 
-def test_idle_is_a_pill(window: MainWindow) -> None:
-    window.apply_state(State(Phase.IDLE))
-    assert body_size(window) == (BODY_WIDTH, PILL_HEIGHT)
+@pytest.mark.parametrize(
+    "state",
+    [
+        State(Phase.IDLE),
+        State(Phase.LISTENING),
+        State(Phase.RESULT, track=TRACK),
+        *[State(Phase.ERROR, error=kind) for kind in ErrorKind],
+    ],
+)
+def test_every_state_keeps_the_same_size(window: MainWindow, state: State) -> None:
+    window.apply_state(state)
+    assert body_size(window) == (BODY_WIDTH, BODY_HEIGHT)
 
 
-@pytest.mark.parametrize("phase", [Phase.LISTENING, Phase.FINGERPRINTING, Phase.MATCHING])
-def test_busy_phases_keep_the_pill(window: MainWindow, phase: Phase) -> None:
-    window.apply_state(State(phase))
-    assert body_size(window) == (BODY_WIDTH, PILL_HEIGHT)
+def button(window: MainWindow, label: str) -> WindowButton:
+    return next(b for b in window.findChildren(WindowButton) if b.toolTip() == label)
 
 
-def test_result_expands_into_a_card(window: MainWindow) -> None:
-    window.apply_state(State(Phase.RESULT, track=TRACK))
-    assert body_size(window) == (BODY_WIDTH, CARD_HEIGHT)
+def test_minimize_button_minimizes_and_present_restores(window: MainWindow) -> None:
+    button(window, "Minimize").click()
+    assert window.isMinimized()
+    window.present()
+    assert not window.isMinimized()
+    assert window.isVisible()
 
 
-@pytest.mark.parametrize("kind", list(ErrorKind))
-def test_every_error_expands_into_a_card(window: MainWindow, kind: ErrorKind) -> None:
-    window.apply_state(State(Phase.ERROR, error=kind))
-    assert body_size(window) == (BODY_WIDTH, CARD_HEIGHT)
-
-
-def test_card_collapses_when_a_new_run_starts(window: MainWindow) -> None:
-    window.apply_state(State(Phase.RESULT, track=TRACK))
-    window.apply_state(State(Phase.LISTENING))
-    assert body_size(window) == (BODY_WIDTH, PILL_HEIGHT)
+def test_close_button_hides_the_window(window: MainWindow) -> None:
+    button(window, "Close").click()
+    assert not window.isVisible()
+    window.present()
+    assert window.isVisible()

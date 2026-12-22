@@ -41,7 +41,8 @@ def run(argv: Sequence[str]) -> int:
         tray = TrayIcon(controller, window)
         tray.show()
     else:
-        log.warning("No system tray available; quit with Ctrl+Q while the window is focused")
+        log.warning("No system tray available; closing the window quits the app")
+        window.quit_on_close = True
 
     hotkey = GlobalHotkey(controller.settings.hotkey)
     hotkey.triggered.connect(

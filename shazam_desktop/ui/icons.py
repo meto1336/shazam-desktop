@@ -17,6 +17,8 @@ class Icon(Enum):
     CHECK = auto()
     CHEVRON_DOWN = auto()
     WARNING = auto()
+    MINIMIZE = auto()
+    CLOSE = auto()
 
 
 def paint_icon(painter: QPainter, icon: Icon, rect: QRectF, color: QColor) -> None:
@@ -88,6 +90,15 @@ def _warning(painter: QPainter, color: QColor) -> None:
     painter.drawEllipse(QPointF(12, 16.6), 1.15, 1.15)
 
 
+def _minimize(painter: QPainter, color: QColor) -> None:
+    painter.drawLine(QPointF(5, 12), QPointF(19, 12))
+
+
+def _close(painter: QPainter, color: QColor) -> None:
+    painter.drawLine(QPointF(6, 6), QPointF(18, 18))
+    painter.drawLine(QPointF(18, 6), QPointF(6, 18))
+
+
 _DRAWERS = {
     Icon.MIC: _mic,
     Icon.STOP: _stop,
@@ -95,6 +106,8 @@ _DRAWERS = {
     Icon.CHECK: _check,
     Icon.CHEVRON_DOWN: _chevron_down,
     Icon.WARNING: _warning,
+    Icon.MINIMIZE: _minimize,
+    Icon.CLOSE: _close,
 }
 
 

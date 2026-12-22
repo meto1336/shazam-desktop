@@ -134,10 +134,12 @@ def composite(window: MainWindow, dark: bool) -> QImage:
     pixmap = window.grab()
     ratio = pixmap.devicePixelRatio()
     pad = round(24 * ratio)
-    image = wallpaper(pixmap.width() + 2 * pad, 180 * round(ratio), dark)
+    image = wallpaper(pixmap.width() + 2 * pad, pixmap.height() + 2 * pad, dark)
+    image.setDevicePixelRatio(ratio)
     painter = QPainter(image)
-    painter.drawPixmap(pad, pad, pixmap)
+    painter.drawPixmap(24, 24, pixmap)
     painter.end()
+    image.setDevicePixelRatio(1.0)
     return image
 
 

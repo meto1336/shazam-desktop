@@ -92,6 +92,8 @@ python -m shazam_desktop
 - **Ctrl+Shift+1** (macOS: **Cmd+Shift+1**) starts or cancels a run from anywhere, even when
   another window has focus.
 - **Esc** cancels a run; when idle it hides the window. The tray / menu-bar icon shows it again.
+- **–** minimizes the window. **×** closes it; the app stays in the tray, where **Quit** ends it.
+  Without a tray, × quits.
 - Click the result title or artist (or its copy icon) to copy it.
 - The chevron next to the source name opens the source menu: Microphone, each input device,
   System Audio. The choice is saved.
@@ -218,8 +220,8 @@ to a file (a windowed Windows build has no console).
 - Default hotkey is Ctrl+Shift+1 (Cmd+Shift+1 on macOS): a digit key has the same virtual-key
   code in every layout.
 - Cancel and the timeout live in the pipeline, not in the library.
-- Unspecified UI details: one 13 px system font, hierarchy by weight and colour; pill 72 px →
-  card 128 px; width 320 px.
+- Unspecified UI details: one 13 px system font, hierarchy by weight and colour; fixed 320 × 380 px
+  card with its own title bar (minimize, close).
 - No config file is written until the source is changed.
 
 ## License

@@ -20,8 +20,8 @@ from PySide6.QtWidgets import QAbstractButton, QWidget
 from shazam_desktop.ui.icons import Icon, paint_icon
 from shazam_desktop.ui.theme import Theme, system_font
 
-COVER_SIZE = 64
-COVER_RADIUS = 12.0
+COVER_SIZE = 176
+COVER_RADIUS = 18.0
 _REVEAL_MS = 260
 _COPIED_MS = 1200
 
@@ -154,6 +154,7 @@ class CopyField(QWidget):
         self._placeholder = ""
         self._shown = ""
         self._text_width = 0
+        self._offset = 0
         self.setFont(self._font)
         self.setMouseTracking(True)
 
@@ -206,20 +207,23 @@ class CopyField(QWidget):
         else:
             painter.setPen(self._theme.text if self._emphasized else self._theme.text_secondary)
         painter.drawText(
-            QRectF(0, 0, self._text_width + 1, self.height()),
+            QRectF(self._offset, 0, self._text_width + 1, self.height()),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             self._shown,
         )
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        over_text = self._text is not None and event.position().x() <= self._text_width
+        over_text = self._text is not None and self._over_text(event.position().x())
         self.setCursor(
             Qt.CursorShape.PointingHandCursor if over_text else Qt.CursorShape.ArrowCursor
         )
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton and event.position().x() <= self._text_width:
+        if event.button() == Qt.MouseButton.LeftButton and self._over_text(event.position().x()):
             self.copy()
+
+    def _over_text(self, x: float) -> bool:
+        return self._offset <= x <= self._offset + self._text_width
 
     def _relayout(self) -> None:
         metrics = QFontMetrics(self._font)
@@ -229,7 +233,11 @@ class CopyField(QWidget):
         self._text_width = metrics.horizontalAdvance(self._shown)
         self.setToolTip(self._text if self._text and self._shown != self._text else "")
         self._button.setVisible(self._text is not None)
-        self._button.move(self._text_width + self._GAP, (self.height() - _CopyButton.SIZE) // 2)
+        used = self._text_width + (_CopyButton.SIZE + self._GAP if self._text else 0)
+        self._offset = max(0, (self.width() - used) // 2)
+        self._button.move(
+            self._offset + self._text_width + self._GAP, (self.height() - _CopyButton.SIZE) // 2
+        )
         self.update()
 
     def _clear_copied(self) -> None:

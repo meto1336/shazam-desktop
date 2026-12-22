@@ -1,4 +1,4 @@
-"""The single frameless Liquid Glass window."""
+"""The single frameless Liquid Glass window with its own title bar."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Callable
 from enum import Enum, auto
 from typing import Protocol
 
-from PySide6.QtCore import QEasingCurve, QPoint, QRect, QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -29,33 +29,29 @@ from shazam_desktop.errors import ErrorKind
 from shazam_desktop.recognition.models import Track
 from shazam_desktop.state import Phase, State
 from shazam_desktop.ui.accessibility import SystemPreferences, read_system_preferences
-from shazam_desktop.ui.animation import Fader, clamp, lerp
-from shazam_desktop.ui.buttons import RoundButton, SourceButton, TextButton
+from shazam_desktop.ui.animation import Fader
+from shazam_desktop.ui.buttons import RoundButton, SourceButton, TextButton, WindowButton
 from shazam_desktop.ui.cover_loader import CoverLoader
 from shazam_desktop.ui.glass import NativeBackdrop, create_backdrop
 from shazam_desktop.ui.icons import Icon
 from shazam_desktop.ui.messages import ERROR_COPY, IDLE_HINT, PHASE_TEXT
-from shazam_desktop.ui.result import CopyField, CoverView, GlyphView
+from shazam_desktop.ui.result import COVER_SIZE, CopyField, CoverView, GlyphView
 from shazam_desktop.ui.source_menu import SourceMenu
 from shazam_desktop.ui.status import LevelMeter, ShimmerLabel
 from shazam_desktop.ui.surface import SHADOW_MARGIN, SurfaceMode, paint_surface
 from shazam_desktop.ui.theme import Theme, build_theme, system_font
 
 BODY_WIDTH = 320
-PILL_HEIGHT = 72
-CARD_HEIGHT = 128
+BODY_HEIGHT = 380
+RADIUS = 24.0
 PAD = 16
+HEADER_HEIGHT = 44
 FOOTER_HEIGHT = 32
-FOOTER_INSET = 8
-MAIN_SIZE_PILL = 40
-MAIN_SIZE_CARD = 32
-PILL_RADIUS = 36.0
-CARD_RADIUS = 28.0
-EXPAND_MS = 250
-OVERSHOOT = 1.0
-
-_STATUS_X = PAD + MAIN_SIZE_PILL + 12
-_TEXT_X = PAD + 64 + 12
+FOOTER_INSET = 14
+MAIN_SIZE_HERO = 144
+MAIN_SIZE_FOOTER = 52
+HERO_CENTRE_Y = 152
+COVER_TOP = 52
 
 
 class View(Enum):
@@ -70,7 +66,7 @@ class _Themed(Protocol):
 
 
 class MainWindow(QWidget):
-    """Pill at rest; expands into a result or error card. Owns no business logic."""
+    """Fixed-size card: listen button, result or error. Owns no business logic."""
 
     def __init__(
         self,
@@ -82,6 +78,7 @@ class MainWindow(QWidget):
             None,
             Qt.WindowType.Window
             | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowMinimizeButtonHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.NoDropShadowWindowHint,
         )
@@ -98,14 +95,15 @@ class MainWindow(QWidget):
         self._native_active = False
         self._surface_ready = False
         self._margin = SHADOW_MARGIN
-        self._height = float(PILL_HEIGHT)
         self._view = View.IDLE
         self._anchor = QPoint(0, 0)
         self._placed = False
         self._applying = False
+        self.quit_on_close = False  # set when there is no tray to reopen from
 
         self._body = QWidget(self)
         self._themed: list[_Themed] = []
+        self._build_header()
         self._build_status()
         self._build_result()
         self._build_error()
@@ -122,6 +120,19 @@ class MainWindow(QWidget):
     def _track(self, widget: _Themed) -> None:
         self._themed.append(widget)
 
+    def _build_header(self) -> None:
+        self._app_name = QLabel("Shazam Desktop", self._body)
+        self._app_name.setFont(system_font(QFont.Weight.DemiBold))
+        self._app_name.setGeometry(PAD, 0, 180, HEADER_HEIGHT)
+        self._close_button = WindowButton(Icon.CLOSE, "Close", self._theme, self._body)
+        self._minimize_button = WindowButton(Icon.MINIMIZE, "Minimize", self._theme, self._body)
+        top = (HEADER_HEIGHT - WindowButton.SIZE) // 2
+        close_x = BODY_WIDTH - 10 - WindowButton.SIZE
+        self._close_button.move(close_x, top)
+        self._minimize_button.move(close_x - WindowButton.SIZE - 4, top)
+        self._track(self._close_button)
+        self._track(self._minimize_button)
+
     def _build_status(self) -> None:
         self._status_group = QWidget(self._body)
         self._status = ShimmerLabel(self._theme, self._status_group)
@@ -131,22 +142,22 @@ class MainWindow(QWidget):
         self._track(self._status)
         self._track(self._meter)
 
-        width = BODY_WIDTH - _STATUS_X - PAD
-        self._status_group.setGeometry(_STATUS_X, 0, width, PILL_HEIGHT)
-        meter_x = width - self._meter.width()
-        self._status.setGeometry(0, (PILL_HEIGHT - 24) // 2, meter_x - 8, 24)
-        self._meter.move(meter_x, (PILL_HEIGHT - self._meter.height()) // 2)
+        width = BODY_WIDTH - 2 * PAD
+        self._status_group.setGeometry(PAD, 240, width, 72)
+        self._status.setGeometry(0, 0, width, 24)
+        self._meter.move((width - self._meter.width()) // 2, 36)
 
     def _build_result(self) -> None:
         self._result_layer = QWidget(self._body)
-        self._result_layer.setGeometry(0, 0, BODY_WIDTH, CARD_HEIGHT)
+        self._result_layer.setGeometry(0, 0, BODY_WIDTH, BODY_HEIGHT)
         self._cover = CoverView(self._theme, self._result_layer)
-        self._cover.move(PAD, PAD)
+        self._cover.move((BODY_WIDTH - COVER_SIZE) // 2, COVER_TOP)
         self._title = CopyField(self._theme, emphasized=True, parent=self._result_layer)
         self._artist = CopyField(self._theme, emphasized=False, parent=self._result_layer)
-        text_width = BODY_WIDTH - _TEXT_X - PAD
-        self._title.setGeometry(_TEXT_X, 24, text_width, CopyField.HEIGHT)
-        self._artist.setGeometry(_TEXT_X, 48, text_width, CopyField.HEIGHT)
+        text_width = BODY_WIDTH - 2 * PAD
+        text_top = COVER_TOP + COVER_SIZE + 14
+        self._title.setGeometry(PAD, text_top, text_width, CopyField.HEIGHT)
+        self._artist.setGeometry(PAD, text_top + CopyField.HEIGHT, text_width, CopyField.HEIGHT)
         for widget in (self._cover, self._title, self._artist):
             self._track(widget)
         self._loader = CoverLoader(self)
@@ -154,19 +165,19 @@ class MainWindow(QWidget):
 
     def _build_error(self) -> None:
         self._error_layer = QWidget(self._body)
-        self._error_layer.setGeometry(0, 0, BODY_WIDTH, CARD_HEIGHT)
-        self._error_icon = GlyphView(Icon.WARNING, 24, self._error_layer)
-        self._error_icon.move(PAD, PAD)
-        text_x = PAD + 24 + 12
-        text_width = BODY_WIDTH - text_x - PAD
+        self._error_layer.setGeometry(0, 0, BODY_WIDTH, BODY_HEIGHT)
+        self._error_icon = GlyphView(Icon.WARNING, 56, self._error_layer)
+        self._error_icon.move((BODY_WIDTH - 56) // 2, 96)
+        width = BODY_WIDTH - 4 * PAD
         self._error_title = QLabel(self._error_layer)
         self._error_title.setFont(system_font(QFont.Weight.DemiBold))
-        self._error_title.setGeometry(text_x, PAD, text_width, 24)
+        self._error_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._error_title.setGeometry(2 * PAD, 172, width, 24)
         self._error_hint = QLabel(self._error_layer)
         self._error_hint.setFont(system_font())
         self._error_hint.setWordWrap(True)
-        self._error_hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self._error_hint.setGeometry(text_x, PAD + 26, text_width, 40)
+        self._error_hint.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self._error_hint.setGeometry(2 * PAD, 200, width, 60)
 
     def _build_controls(self) -> None:
         self._main = RoundButton(self._theme, self._body)
@@ -184,10 +195,8 @@ class MainWindow(QWidget):
         self._retry_fader = Fader(self._retry, visible=False)
 
     def _build_behaviour(self) -> None:
-        self._height_animation = QVariantAnimation(self)
-        self._height_animation.setDuration(EXPAND_MS)
-        self._height_animation.valueChanged.connect(self._on_height)
-
+        self._minimize_button.clicked.connect(self.showMinimized)
+        self._close_button.clicked.connect(self.close)
         self._main.clicked.connect(self._controller.toggle)
         self._retry.clicked.connect(self._controller.start)
         self._source.clicked.connect(self._open_source_menu)
@@ -206,6 +215,8 @@ class MainWindow(QWidget):
         self._refresh_preferences()
         if not self._placed:
             self._place_initially()
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.raise_()
         self.activateWindow()
@@ -239,7 +250,7 @@ class MainWindow(QWidget):
         self._source_fader.set_visible(view is not View.BUSY)
 
         self._view = view
-        self._animate_height(float(PILL_HEIGHT if view in (View.IDLE, View.BUSY) else CARD_HEIGHT))
+        self._layout_controls()
 
     def push_level(self, level: float) -> None:
         self._meter.push(level)
@@ -275,74 +286,42 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------------ geometry
 
-    def _animate_height(self, target: float) -> None:
-        self._height_animation.stop()
-        if target == self._height:
-            return
-        if self._prefs.reduce_motion or not self.isVisible():
-            self._set_height(target)
-            return
-        expanding = target > self._height
-        curve = QEasingCurve(QEasingCurve.Type.OutBack if expanding else QEasingCurve.Type.OutCubic)
-        if expanding:
-            curve.setOvershoot(OVERSHOOT)
-        self._height_animation.setEasingCurve(curve)
-        self._height_animation.setStartValue(self._height)
-        self._height_animation.setEndValue(target)
-        self._height_animation.start()
-
-    def _on_height(self, value: object) -> None:
-        self._set_height(float(value))  # type: ignore[arg-type]
-
-    def _set_height(self, height: float) -> None:
-        self._height = height
-        self._apply_geometry()
-
-    def _expansion(self) -> float:
-        return clamp((self._height - PILL_HEIGHT) / (CARD_HEIGHT - PILL_HEIGHT))
-
-    def _radius(self) -> float:
-        return lerp(PILL_RADIUS, CARD_RADIUS, self._expansion())
-
     def _available_geometry(self) -> QRect:
         screen = self.screen() or QGuiApplication.primaryScreen()
         return screen.availableGeometry()
 
     def _apply_geometry(self) -> None:
         margin = self._margin
-        height = round(self._height)
-        outer_height = height + 2 * margin
+        outer_height = BODY_HEIGHT + 2 * margin
         left = self._anchor.x() - margin
         top = min(self._anchor.y() - margin, self._available_geometry().bottom() - outer_height + 1)
         self._applying = True
         self.setGeometry(left, top, BODY_WIDTH + 2 * margin, outer_height)
         self._applying = False
-        self._body.setGeometry(margin, margin, BODY_WIDTH, height)
+        self._body.setGeometry(margin, margin, BODY_WIDTH, BODY_HEIGHT)
         self._layout_controls()
         if self._backdrop is not None:
-            self._backdrop.update_shape(BODY_WIDTH, height, self._radius())
+            self._backdrop.update_shape(BODY_WIDTH, BODY_HEIGHT, RADIUS)
         self.update()
 
     def _layout_controls(self) -> None:
-        height = self._height
-        amount = self._expansion()
+        footer_y = BODY_HEIGHT - FOOTER_INSET - FOOTER_HEIGHT
+        footer_centre = footer_y + FOOTER_HEIGHT // 2
 
-        size = round(lerp(MAIN_SIZE_PILL, MAIN_SIZE_CARD, amount))
-        centre_y = lerp(PILL_HEIGHT / 2, height - FOOTER_INSET - FOOTER_HEIGHT / 2, amount)
-        self._main.setGeometry(PAD, round(centre_y - size / 2), size, size)
+        if self._view is View.RESULT:
+            size = MAIN_SIZE_FOOTER
+            self._main.setGeometry(PAD - 4, footer_centre - size // 2, size, size)
+        else:
+            size = MAIN_SIZE_HERO
+            self._main.setGeometry((BODY_WIDTH - size) // 2, HERO_CENTRE_Y - size // 2, size, size)
 
         source_width = self._source.sizeHint().width()
-        source_y = lerp(
-            (PILL_HEIGHT - FOOTER_HEIGHT) / 2, height - FOOTER_INSET - FOOTER_HEIGHT, amount
-        )
-        self._source.setGeometry(
-            BODY_WIDTH - PAD - source_width, round(source_y), source_width, FOOTER_HEIGHT
-        )
+        centred = self._view in (View.IDLE, View.BUSY)
+        source_x = (BODY_WIDTH - source_width) // 2 if centred else BODY_WIDTH - PAD - source_width
+        self._source.setGeometry(source_x, footer_y, source_width, FOOTER_HEIGHT)
 
         retry_width = self._retry.sizeHint().width()
-        self._retry.setGeometry(
-            PAD, round(height - FOOTER_INSET - FOOTER_HEIGHT), retry_width, FOOTER_HEIGHT
-        )
+        self._retry.setGeometry(PAD, footer_y, retry_width, FOOTER_HEIGHT)
 
     def _place_initially(self) -> None:
         available = self._available_geometry()
@@ -386,6 +365,7 @@ class MainWindow(QWidget):
             widget.set_theme(self._theme)
         self._error_icon.set_color(self._theme.warning)
         for label, color in (
+            (self._app_name, self._theme.text),
             (self._error_title, self._theme.text),
             (self._error_hint, self._theme.text_secondary),
         ):
@@ -427,8 +407,8 @@ class MainWindow(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
-        body = QRectF(self._margin, self._margin, BODY_WIDTH, self._height)
-        paint_surface(painter, body, self._radius(), self._theme, self._surface_mode())
+        body = QRectF(self._margin, self._margin, BODY_WIDTH, BODY_HEIGHT)
+        paint_surface(painter, body, RADIUS, self._theme, self._surface_mode())
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -437,7 +417,7 @@ class MainWindow(QWidget):
 
     def moveEvent(self, event: QMoveEvent) -> None:
         super().moveEvent(event)
-        if not self._applying and self.isVisible():
+        if not self._applying and self.isVisible() and not self.isMinimized():
             self._anchor = self.pos() + QPoint(self._margin, self._margin)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -458,5 +438,9 @@ class MainWindow(QWidget):
         super().keyPressEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._controller.state.active:
+            self._controller.cancel()
         event.ignore()
         self.hide()
+        if self.quit_on_close:
+            QApplication.quit()

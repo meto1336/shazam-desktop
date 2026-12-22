@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPaintEvent
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QLinearGradient,
+    QPainter,
+    QPaintEvent,
+)
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
 from shazam_desktop.ui.icons import Icon, paint_icon
 from shazam_desktop.ui.theme import Theme, system_font
 
+_BRAND_START = "#2f8fff"
+_BRAND_END = "#8f5bff"
+_CLOSE_RED = "#e5484d"
+
 
 class RoundButton(QAbstractButton):
-    """Circular primary control; its ring and glyph switch to the accent color while active."""
+    """Circular primary control: a gradient disc with a halo while active."""
 
     def __init__(self, theme: Theme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -33,25 +44,66 @@ class RoundButton(QAbstractButton):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        ring = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
-        accent = self._theme.accent if self._active else self._theme.text
+        bounds = QRectF(self.rect())
+        inset = bounds.width() * 0.08
+        disc = bounds.adjusted(inset, inset, -inset, -inset)
+        painter.setPen(Qt.PenStyle.NoPen)
 
+        if self._active or self.underMouse():
+            halo = QColor(_BRAND_END)
+            halo.setAlphaF(0.28 if self._active else 0.18)
+            painter.setBrush(halo)
+            painter.drawEllipse(bounds)
+
+        gradient = QLinearGradient(disc.topLeft(), disc.bottomRight())
+        gradient.setColorAt(0.0, QColor(_BRAND_START))
+        gradient.setColorAt(1.0, QColor(_BRAND_END))
+        painter.setBrush(gradient)
+        painter.drawEllipse(disc)
         if self.isDown():
-            painter.setBrush(self._theme.pressed)
-        elif self.underMouse():
-            painter.setBrush(self._theme.hover)
-        else:
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(self._theme.accent if self._active else self._theme.text_secondary)
-        pen = painter.pen()
-        pen.setWidthF(1.5)
-        painter.setPen(pen)
-        painter.drawEllipse(ring)
+            painter.setBrush(QColor(0, 0, 0, 50))
+            painter.drawEllipse(disc)
 
-        side = ring.width() * 0.5
+        side = disc.width() * 0.46
         glyph = QRectF(0, 0, side, side)
-        glyph.moveCenter(ring.center())
-        paint_icon(painter, self._icon, glyph, accent)
+        glyph.moveCenter(disc.center())
+        paint_icon(painter, self._icon, glyph, QColor("white"))
+
+
+class WindowButton(QAbstractButton):
+    """Title-bar control (minimize or close)."""
+
+    SIZE = 28
+
+    def __init__(self, icon: Icon, label: str, theme: Theme, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self._icon = icon
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setToolTip(label)
+        self.setAccessibleName(label)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hot = self.underMouse() or self.isDown()
+        color = self._theme.text_secondary
+        if hot:
+            closing = self._icon is Icon.CLOSE
+            fill = QColor(_CLOSE_RED) if closing else self._theme.hover
+            color = QColor("white") if closing else self._theme.text
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(fill)
+            painter.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        glyph = QRectF(0, 0, 14, 14)
+        glyph.moveCenter(QRectF(self.rect()).center())
+        paint_icon(painter, self._icon, glyph, color)
 
 
 class TextButton(QAbstractButton):

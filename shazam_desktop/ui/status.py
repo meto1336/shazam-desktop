@@ -121,12 +121,13 @@ class ShimmerLabel(QWidget):
             painter.setPen(self._theme.text_secondary if self._muted else self._theme.text)
         painter.drawText(
             QRectF(self.rect()),
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            Qt.AlignmentFlag.AlignCenter,
             text,
         )
 
     def _sweep_brush(self, text_width: int) -> QLinearGradient:
-        centre = -_BAND_WIDTH + (text_width + 2 * _BAND_WIDTH) * self._phase
+        left = (self.width() - text_width) / 2
+        centre = left - _BAND_WIDTH + (text_width + 2 * _BAND_WIDTH) * self._phase
         gradient = QLinearGradient(centre - _BAND_WIDTH / 2, 0, centre + _BAND_WIDTH / 2, 0)
         highlight = QColor(self._theme.text)
         highlight.setAlphaF(1.0)
