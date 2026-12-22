@@ -223,6 +223,7 @@ class MainWindow(QWidget):
         for widget in (self._main, self._source, self._retry):
             self._track(widget)
         self._menu = SourceMenu(self._controller, self)
+        self._menu.set_theme(self._theme)
 
     def _build_faders(self) -> None:
         self._result_fader = Fader(self._result_layer, visible=False)
@@ -430,6 +431,7 @@ class MainWindow(QWidget):
     def _apply_theme(self) -> None:
         for widget in self._themed:
             widget.set_theme(self._theme)
+        self._menu.set_theme(self._theme)
         self._error_icon.set_color(self._theme.warning)
         for label, color in (
             (self._error_title, self._theme.text),

@@ -247,6 +247,7 @@ def run(output: Path) -> None:
         tabs["Identify"].click()
 
         menu = SourceMenu(controller)
+        menu.set_theme(window._theme)
         menu.refresh()
         menu_image = menu.grab().toImage()
         menu_image.save(str(output / f"source-menu-{suffix}.png"))
