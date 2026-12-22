@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt
+import math
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -11,8 +13,9 @@ from PySide6.QtGui import (
     QPainter,
     QPaintEvent,
 )
-from PySide6.QtWidgets import QAbstractButton, QWidget
+from PySide6.QtWidgets import QWidget
 
+from shazam_desktop.ui.hover import HoverButton, blend, faded
 from shazam_desktop.ui.icons import Icon, paint_icon
 from shazam_desktop.ui.theme import Theme, system_font
 
@@ -21,7 +24,7 @@ _BRAND_END = "#8f5bff"
 _CLOSE_RED = "#e5484d"
 
 
-class RoundButton(QAbstractButton):
+class RoundButton(HoverButton):
     """Circular primary control: a gradient disc with a halo while active."""
 
     def __init__(self, theme: Theme, parent: QWidget | None = None) -> None:
@@ -36,6 +39,10 @@ class RoundButton(QAbstractButton):
         self._theme = theme
         self.update()
 
+    def hitButton(self, position: QPoint) -> bool:
+        offset = QPointF(position) - QRectF(self.rect()).center()
+        return math.hypot(offset.x(), offset.y()) <= self.width() / 2
+
     def set_glyph(self, icon: Icon, *, active: bool) -> None:
         self._icon = icon
         self._active = active
@@ -45,13 +52,14 @@ class RoundButton(QAbstractButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         bounds = QRectF(self.rect())
-        inset = bounds.width() * 0.08
+        inset = bounds.width() * (0.08 - 0.025 * self.hover)
         disc = bounds.adjusted(inset, inset, -inset, -inset)
         painter.setPen(Qt.PenStyle.NoPen)
 
-        if self._active or self.underMouse():
+        strength = 0.28 if self._active else 0.24 * self.hover
+        if strength > 0:
             halo = QColor(_BRAND_END)
-            halo.setAlphaF(0.28 if self._active else 0.18)
+            halo.setAlphaF(strength)
             painter.setBrush(halo)
             painter.drawEllipse(bounds)
 
@@ -70,7 +78,38 @@ class RoundButton(QAbstractButton):
         paint_icon(painter, self._icon, glyph, QColor("white"))
 
 
-class WindowButton(QAbstractButton):
+class TabButton(HoverButton):
+    """Title-bar tab; the selected one is filled."""
+
+    def __init__(self, text: str, theme: Theme, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self.setText(text)
+        self.setCheckable(True)
+        self.setFont(system_font(QFont.Weight.DemiBold))
+        self.setFixedSize(QFontMetrics(self.font()).horizontalAdvance(text) + 18, 28)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        selected = self.isChecked()
+        hovered = faded(self._theme.hover, self.hover)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._theme.pressed if selected else hovered)
+        painter.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        idle = self._theme.text_secondary
+        painter.setPen(self._theme.text if selected else blend(idle, self._theme.text, self.hover))
+        painter.setFont(self.font())
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+
+
+class WindowButton(HoverButton):
     """Title-bar control (minimize or close)."""
 
     SIZE = 28
@@ -92,21 +131,20 @@ class WindowButton(QAbstractButton):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hot = self.underMouse() or self.isDown()
-        color = self._theme.text_secondary
-        if hot:
-            closing = self._icon is Icon.CLOSE
-            fill = QColor(_CLOSE_RED) if closing else self._theme.hover
-            color = QColor("white") if closing else self._theme.text
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(fill)
-            painter.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        amount = 1.0 if self.isDown() else self.hover
+        closing = self._icon is Icon.CLOSE
+        fill = QColor(_CLOSE_RED) if closing else self._theme.hover
+        hot_color = QColor("white") if closing else self._theme.text
+        color = blend(self._theme.text_secondary, hot_color, amount)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(faded(fill, amount))
+        painter.drawRoundedRect(QRectF(self.rect()), 8, 8)
         glyph = QRectF(0, 0, 14, 14)
         glyph.moveCenter(QRectF(self.rect()).center())
         paint_icon(painter, self._icon, glyph, color)
 
 
-class TextButton(QAbstractButton):
+class TextButton(HoverButton):
     """Capsule action with an accent hairline, e.g. "Try again"."""
 
     HEIGHT = 32
@@ -131,12 +169,9 @@ class TextButton(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
         accent = self._theme.accent
-        if self.isDown() or self.underMouse():
-            fill = accent.toRgb()
-            fill.setAlphaF(0.22 if self.isDown() else 0.12)
-            painter.setBrush(fill)
-        else:
-            painter.setBrush(Qt.BrushStyle.NoBrush)
+        fill = accent.toRgb()
+        fill.setAlphaF(0.24 if self.isDown() else 0.16 * self.hover)
+        painter.setBrush(fill)
         painter.setPen(accent)
         pen = painter.pen()
         pen.setWidthF(1.5)
@@ -146,7 +181,7 @@ class TextButton(QAbstractButton):
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
 
 
-class SourceButton(QAbstractButton):
+class SourceButton(HoverButton):
     """Source selector: current label plus a chevron; opens a menu."""
 
     HEIGHT = 32
@@ -185,16 +220,12 @@ class SourceButton(QAbstractButton):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.isDown():
-            painter.setBrush(self._theme.pressed)
-        elif self.underMouse():
-            painter.setBrush(self._theme.hover)
-        else:
-            painter.setBrush(Qt.BrushStyle.NoBrush)
+        hovered = faded(self._theme.hover, self.hover)
+        painter.setBrush(self._theme.pressed if self.isDown() else hovered)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawRoundedRect(self.rect(), self.height() / 2, self.height() / 2)
 
-        color = self._theme.text if self.underMouse() else self._theme.text_secondary
+        color = blend(self._theme.text_secondary, self._theme.text, self.hover)
         painter.setPen(color)
         painter.setFont(self.font())
         text_rect = QRectF(

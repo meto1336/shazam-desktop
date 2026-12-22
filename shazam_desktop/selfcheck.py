@@ -74,7 +74,6 @@ def _platform_imports() -> str:
         modules = (
             "pyaudiowpatch",
             "shazam_desktop.ui.hotkey_windows",
-            "shazam_desktop.ui.native_windows",
         )
     elif sys.platform == "darwin":
         modules = (

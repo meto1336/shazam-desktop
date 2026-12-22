@@ -16,12 +16,16 @@ from shazam_desktop.settings.hotkey import Hotkey, default_hotkey, parse_hotkey
 log = logging.getLogger(__name__)
 
 APP_NAME = "shazam-desktop"
+THEMES = ("system", "light", "dark")
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
     source_key: str = DEFAULT_MIC_KEY
     hotkey: Hotkey = field(default_factory=default_hotkey)
+    theme: str = "system"
+    always_on_top: bool = True
+    close_quits: bool = False
 
 
 class SettingsStore:
@@ -64,11 +68,26 @@ class SettingsStore:
                 hotkey = parse_hotkey(hotkey_text)
             except ValueError as exc:
                 log.warning("Invalid hotkey in %s, using %s: %s", self._path, hotkey, exc)
-        return Settings(source_key=source_key, hotkey=hotkey)
+        theme = raw.get("theme")
+        on_top = raw.get("always_on_top")
+        close_quits = raw.get("close_quits")
+        return Settings(
+            source_key=source_key,
+            hotkey=hotkey,
+            theme=theme if theme in THEMES else defaults.theme,
+            always_on_top=on_top if isinstance(on_top, bool) else defaults.always_on_top,
+            close_quits=close_quits if isinstance(close_quits, bool) else defaults.close_quits,
+        )
 
     def save(self, settings: Settings) -> None:
         """Write settings atomically."""
-        payload = {"source": settings.source_key, "hotkey": str(settings.hotkey)}
+        payload = {
+            "source": settings.source_key,
+            "hotkey": str(settings.hotkey),
+            "theme": settings.theme,
+            "always_on_top": settings.always_on_top,
+            "close_quits": settings.close_quits,
+        }
         self._path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self._path.with_suffix(".tmp")
         temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

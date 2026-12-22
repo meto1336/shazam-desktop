@@ -94,6 +94,8 @@ python -m shazam_desktop
 - **Esc** cancels a run; when idle it hides the window. The tray / menu-bar icon shows it again.
 - **–** minimizes the window. **×** closes it; the app stays in the tray, where **Quit** ends it.
   Without a tray, × quits.
+- The **Settings** tab sets the theme, always on top, and whether × hides to the tray or quits.
+- The **History** tab lists your last 10 recognized songs; click one to copy it.
 - Click the result title or artist (or its copy icon) to copy it.
 - The chevron next to the source name opens the source menu: Microphone, each input device,
   System Audio. The choice is saved.
@@ -187,10 +189,9 @@ to a file (a windowed Windows build has no console).
   receive it, and it fails (tray notification) if another app already owns the combination.
   macOS: `pynput` hook, the key is not swallowed.
 - Esc cancels only while the window has focus; a repeated hotkey press cancels from anywhere.
-- Native backdrop blur: DWM Acrylic needs Windows 11 build 22621+, macOS uses
-  `NSVisualEffectView`. Elsewhere, and with Reduce Transparency, a translucent or opaque fill is
-  used.
-- With native blur on Windows the shadow is drawn by DWM on a best-effort basis.
+- Native backdrop blur: macOS only (`NSVisualEffectView`). Windows uses a solid fill,
+  because DWM Acrylic shows square corners behind the rounded card. Reduce Transparency gives an
+  opaque fill.
 - The macOS input device list is not refreshed while the app runs; restart after plugging in a
   device.
 - Linux is not a goal: the code imports there, but there is no system-audio source and no native blur.

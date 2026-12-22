@@ -13,7 +13,7 @@ log = logging.getLogger(__name__)
 
 
 class NativeBackdrop(Protocol):
-    """A system material (Acrylic / NSVisualEffectView) attached to a top-level window."""
+    """A system material (NSVisualEffectView) attached to a top-level window."""
 
     def set_enabled(self, enabled: bool) -> bool:
         """Show or hide the material; returns whether it is now visible."""
@@ -26,7 +26,8 @@ class NativeBackdrop(Protocol):
         ...
 
 
-_NATIVE_QPA = {"win32": "windows", "darwin": "cocoa"}
+# Windows has no entry: its Acrylic material stays square behind the rounded card.
+_NATIVE_QPA = {"darwin": "cocoa"}
 
 
 def create_backdrop(widget: QWidget) -> NativeBackdrop | None:
@@ -36,12 +37,7 @@ def create_backdrop(widget: QWidget) -> NativeBackdrop | None:
     if QGuiApplication.platformName() != _NATIVE_QPA.get(sys.platform):
         return None
     try:
-        if sys.platform == "win32":
-            from shazam_desktop.ui import native_windows
-
-            if native_windows.supported():
-                return native_windows.WindowsBackdrop(widget)
-        elif sys.platform == "darwin":
+        if sys.platform == "darwin":
             from shazam_desktop.ui import native_macos
 
             return native_macos.MacBackdrop(widget)

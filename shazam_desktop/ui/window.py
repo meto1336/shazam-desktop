@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QGuiApplication,
+    QHideEvent,
     QKeyEvent,
     QKeySequence,
     QMouseEvent,
@@ -22,7 +23,7 @@ from PySide6.QtGui import (
     QShortcut,
     QShowEvent,
 )
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QButtonGroup, QLabel, QWidget
 
 from shazam_desktop.controller import Controller
 from shazam_desktop.errors import ErrorKind
@@ -30,12 +31,21 @@ from shazam_desktop.recognition.models import Track
 from shazam_desktop.state import Phase, State
 from shazam_desktop.ui.accessibility import SystemPreferences, read_system_preferences
 from shazam_desktop.ui.animation import Fader
-from shazam_desktop.ui.buttons import RoundButton, SourceButton, TextButton, WindowButton
+from shazam_desktop.ui.buttons import (
+    RoundButton,
+    SourceButton,
+    TabButton,
+    TextButton,
+    WindowButton,
+)
 from shazam_desktop.ui.cover_loader import CoverLoader
 from shazam_desktop.ui.glass import NativeBackdrop, create_backdrop
+from shazam_desktop.ui.history import HistoryView
+from shazam_desktop.ui.hover import HoverTracker
 from shazam_desktop.ui.icons import Icon
 from shazam_desktop.ui.messages import ERROR_COPY, IDLE_HINT, PHASE_TEXT
 from shazam_desktop.ui.result import COVER_SIZE, CopyField, CoverView, GlyphView
+from shazam_desktop.ui.settings_page import SettingsPage
 from shazam_desktop.ui.source_menu import SourceMenu
 from shazam_desktop.ui.status import LevelMeter, ShimmerLabel
 from shazam_desktop.ui.surface import SHADOW_MARGIN, SurfaceMode, paint_surface
@@ -79,9 +89,10 @@ class MainWindow(QWidget):
             Qt.WindowType.Window
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowMinimizeButtonHint
-            | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.NoDropShadowWindowHint,
         )
+        if controller.settings.always_on_top:
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setWindowTitle("Shazam Desktop")
@@ -89,7 +100,7 @@ class MainWindow(QWidget):
         self._controller = controller
         self._read_preferences = preferences
         self._prefs = preferences()
-        self._theme = build_theme(self._system_is_dark(), self._system_accent())
+        self._theme = build_theme(self._wants_dark(), self._system_accent())
         self._backdrop: NativeBackdrop | None = None
         self._backdrop_tried = False
         self._native_active = False
@@ -99,14 +110,18 @@ class MainWindow(QWidget):
         self._anchor = QPoint(0, 0)
         self._placed = False
         self._applying = False
+        self._drag_offset: QPoint | None = None
+        self._hover_tracker = HoverTracker(self)
         self.quit_on_close = False  # set when there is no tray to reopen from
 
         self._body = QWidget(self)
         self._themed: list[_Themed] = []
-        self._build_header()
+        self._page = QWidget(self._body)  # everything on the Identify tab
+        self._page.setGeometry(0, 0, BODY_WIDTH, BODY_HEIGHT)
         self._build_status()
         self._build_result()
         self._build_error()
+        self._build_header()  # after the full-size layers, so it stays clickable
         self._build_controls()
         self._build_faders()
         self._build_behaviour()
@@ -121,9 +136,31 @@ class MainWindow(QWidget):
         self._themed.append(widget)
 
     def _build_header(self) -> None:
-        self._app_name = QLabel("Shazam Desktop", self._body)
-        self._app_name.setFont(system_font(QFont.Weight.DemiBold))
-        self._app_name.setGeometry(PAD, 0, 180, HEADER_HEIGHT)
+        self._history_view = HistoryView(self._theme, self._body)
+        self._history_view.setGeometry(
+            8, HEADER_HEIGHT + 4, BODY_WIDTH - 16, BODY_HEIGHT - HEADER_HEIGHT - 12
+        )
+        self._history_view.hide()
+        self._identify_tab = TabButton("Identify", self._theme, self._body)
+        self._history_tab = TabButton("History", self._theme, self._body)
+        self._identify_tab.setChecked(True)
+        self._identify_tab.move(10, (HEADER_HEIGHT - self._identify_tab.height()) // 2)
+        self._history_tab.move(self._identify_tab.geometry().right() + 5, self._identify_tab.y())
+        self._settings_page = SettingsPage(
+            self._theme, self._controller.settings, self._controller.set_option, self._body
+        )
+        self._settings_page.setGeometry(
+            10, HEADER_HEIGHT + 12, BODY_WIDTH - 20, BODY_HEIGHT - HEADER_HEIGHT - 24
+        )
+        self._settings_page.hide()
+        self._settings_tab = TabButton("Settings", self._theme, self._body)
+        self._settings_tab.move(self._history_tab.geometry().right() + 5, self._identify_tab.y())
+        self._track(self._settings_page)
+        tab_group = QButtonGroup(self)  # exclusive: exactly one page at a time
+        for tab in (self._identify_tab, self._history_tab, self._settings_tab):
+            tab_group.addButton(tab)
+            self._track(tab)
+        self._track(self._history_view)
         self._close_button = WindowButton(Icon.CLOSE, "Close", self._theme, self._body)
         self._minimize_button = WindowButton(Icon.MINIMIZE, "Minimize", self._theme, self._body)
         top = (HEADER_HEIGHT - WindowButton.SIZE) // 2
@@ -134,7 +171,7 @@ class MainWindow(QWidget):
         self._track(self._minimize_button)
 
     def _build_status(self) -> None:
-        self._status_group = QWidget(self._body)
+        self._status_group = QWidget(self._page)
         self._status = ShimmerLabel(self._theme, self._status_group)
         self._status.set_text(IDLE_HINT, animate=False)
         self._status.set_muted(True)
@@ -148,7 +185,7 @@ class MainWindow(QWidget):
         self._meter.move((width - self._meter.width()) // 2, 36)
 
     def _build_result(self) -> None:
-        self._result_layer = QWidget(self._body)
+        self._result_layer = QWidget(self._page)
         self._result_layer.setGeometry(0, 0, BODY_WIDTH, BODY_HEIGHT)
         self._cover = CoverView(self._theme, self._result_layer)
         self._cover.move((BODY_WIDTH - COVER_SIZE) // 2, COVER_TOP)
@@ -164,7 +201,7 @@ class MainWindow(QWidget):
         self._loader.loaded.connect(self._cover.set_pixmap)
 
     def _build_error(self) -> None:
-        self._error_layer = QWidget(self._body)
+        self._error_layer = QWidget(self._page)
         self._error_layer.setGeometry(0, 0, BODY_WIDTH, BODY_HEIGHT)
         self._error_icon = GlyphView(Icon.WARNING, 56, self._error_layer)
         self._error_icon.move((BODY_WIDTH - 56) // 2, 96)
@@ -180,9 +217,9 @@ class MainWindow(QWidget):
         self._error_hint.setGeometry(2 * PAD, 200, width, 60)
 
     def _build_controls(self) -> None:
-        self._main = RoundButton(self._theme, self._body)
-        self._source = SourceButton(self._theme, self._body)
-        self._retry = TextButton("Try again", self._theme, self._body)
+        self._main = RoundButton(self._theme, self._page)
+        self._source = SourceButton(self._theme, self._page)
+        self._retry = TextButton("Try again", self._theme, self._page)
         for widget in (self._main, self._source, self._retry):
             self._track(widget)
         self._menu = SourceMenu(self._controller, self)
@@ -195,6 +232,11 @@ class MainWindow(QWidget):
         self._retry_fader = Fader(self._retry, visible=False)
 
     def _build_behaviour(self) -> None:
+        for tab in (self._identify_tab, self._history_tab, self._settings_tab):
+            tab.toggled.connect(self._show_tab)
+        self._controller.settings_changed.connect(self._apply_settings)
+        self._controller.history_changed.connect(self._refresh_history)
+        self._refresh_history()
         self._minimize_button.clicked.connect(self.showMinimized)
         self._close_button.clicked.connect(self.close)
         self._main.clicked.connect(self._controller.toggle)
@@ -240,6 +282,8 @@ class MainWindow(QWidget):
             self._show_error(state.error)
 
         busy = view is View.BUSY
+        if view is not View.IDLE:
+            self._identify_tab.setChecked(True)
         self._main.set_glyph(Icon.STOP if busy else Icon.MIC, active=busy)
         self._status.set_shown(view in (View.IDLE, View.BUSY))
         self._meter.set_shown(busy)
@@ -283,6 +327,29 @@ class MainWindow(QWidget):
         title, hint = ERROR_COPY[kind]
         self._error_title.setText(title)
         self._error_hint.setText(hint)
+
+    def _show_tab(self, _checked: bool) -> None:
+        self._page.setVisible(self._identify_tab.isChecked())
+        self._history_view.setVisible(self._history_tab.isChecked())
+        self._settings_page.setVisible(self._settings_tab.isChecked())
+
+    def _apply_settings(self) -> None:
+        self.set_dark(self._wants_dark())
+        flag = Qt.WindowType.WindowStaysOnTopHint
+        on_top = self._controller.settings.always_on_top
+        flags = self.windowFlags() | flag if on_top else self.windowFlags() & ~flag
+        if flags != self.windowFlags():
+            # setWindowFlags() would recreate the native window and hide it.
+            self.overrideWindowFlags(flags)
+            if (handle := self.windowHandle()) is not None:
+                handle.setFlags(flags)
+
+    def _wants_dark(self) -> bool:
+        theme = self._controller.settings.theme
+        return self._system_is_dark() if theme == "system" else theme == "dark"
+
+    def _refresh_history(self) -> None:
+        self._history_view.set_tracks(self._controller.history)
 
     # ------------------------------------------------------------------ geometry
 
@@ -365,7 +432,6 @@ class MainWindow(QWidget):
             widget.set_theme(self._theme)
         self._error_icon.set_color(self._theme.warning)
         for label, color in (
-            (self._app_name, self._theme.text),
             (self._error_title, self._theme.text),
             (self._error_hint, self._theme.text_secondary),
         ):
@@ -389,7 +455,7 @@ class MainWindow(QWidget):
         return QGuiApplication.palette().color(QPalette.ColorRole.Accent)
 
     def _on_scheme_changed(self, _scheme: Qt.ColorScheme) -> None:
-        self.set_dark(self._system_is_dark())
+        self.set_dark(self._wants_dark())
 
     # ------------------------------------------------------------------ source menu
 
@@ -414,19 +480,36 @@ class MainWindow(QWidget):
         super().showEvent(event)
         if not self._surface_ready:
             self._refresh_preferences()
+        self._hover_tracker.start()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        super().hideEvent(event)
+        self._hover_tracker.stop()
+        self._drag_offset = None
 
     def moveEvent(self, event: QMoveEvent) -> None:
         super().moveEvent(event)
         if not self._applying and self.isVisible() and not self.isMinimized():
             self._anchor = self.pos() + QPoint(self._margin, self._margin)
 
+    # The window moves itself: a native move swallows the mouse release, after which Qt
+    # treats the button as still held.
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        handle = self.windowHandle()
-        if event.button() == Qt.MouseButton.LeftButton and handle is not None:
-            handle.startSystemMove()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.pos()
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if not event.buttons() & Qt.MouseButton.LeftButton:
+            self._drag_offset = None
+        elif self._drag_offset is not None:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        self._drag_offset = None
+        super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
@@ -442,5 +525,5 @@ class MainWindow(QWidget):
             self._controller.cancel()
         event.ignore()
         self.hide()
-        if self.quit_on_close:
+        if self.quit_on_close or self._controller.settings.close_quits:
             QApplication.quit()

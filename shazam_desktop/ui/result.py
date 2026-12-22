@@ -15,8 +15,9 @@ from PySide6.QtGui import (
     QPixmap,
     QResizeEvent,
 )
-from PySide6.QtWidgets import QAbstractButton, QWidget
+from PySide6.QtWidgets import QWidget
 
+from shazam_desktop.ui.hover import HoverButton, faded
 from shazam_desktop.ui.icons import Icon, paint_icon
 from shazam_desktop.ui.theme import Theme, system_font
 
@@ -100,7 +101,7 @@ class CoverView(QWidget):
         self.update()
 
 
-class _CopyButton(QAbstractButton):
+class _CopyButton(HoverButton):
     SIZE = 24
 
     def __init__(self, theme: Theme, parent: QWidget | None = None) -> None:
@@ -123,12 +124,8 @@ class _CopyButton(QAbstractButton):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.isDown():
-            painter.setBrush(self._theme.pressed)
-        elif self.underMouse():
-            painter.setBrush(self._theme.hover)
-        else:
-            painter.setBrush(Qt.BrushStyle.NoBrush)
+        hovered = faded(self._theme.hover, self.hover)
+        painter.setBrush(self._theme.pressed if self.isDown() else hovered)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawRoundedRect(QRectF(self.rect()), 7, 7)
         glyph = QRectF(0, 0, 14, 14)

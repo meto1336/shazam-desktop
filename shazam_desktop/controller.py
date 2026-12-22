@@ -17,6 +17,7 @@ from shazam_desktop.recognition.preflight import ffmpeg_available
 from shazam_desktop.recognition.recognizer import Recognizer
 from shazam_desktop.recognition.worker import RecognitionThread
 from shazam_desktop.settings.config import Settings, SettingsStore
+from shazam_desktop.settings.history import HistoryStore
 from shazam_desktop.state import Phase, State, StateMachine
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,8 @@ class Controller(QObject):
     state_changed = Signal(object)
     level_changed = Signal(float)
     source_changed = Signal(str)
+    history_changed = Signal()
+    settings_changed = Signal()
 
     def __init__(
         self,
@@ -43,6 +46,7 @@ class Controller(QObject):
         self._backend = backend
         self._store = store
         self._settings: Settings = store.load()
+        self._history = HistoryStore(store.path.with_name("history.json"))
         self._ffmpeg_check = ffmpeg_check
         self._pipeline = Pipeline(backend, recognizer, pipeline_config)
         self._machine = StateMachine(on_change=self.state_changed.emit)
@@ -55,6 +59,10 @@ class Controller(QObject):
     @property
     def settings(self) -> Settings:
         return self._settings
+
+    @property
+    def history(self) -> tuple[Track, ...]:
+        return self._history.tracks
 
     def sources(self) -> SourceCatalog:
         return self._backend.list_sources()
@@ -77,6 +85,17 @@ class Controller(QObject):
         except OSError:
             log.warning("Could not persist the selected source", exc_info=True)
         self.source_changed.emit(key)
+
+    def set_option(self, name: str, value: object) -> None:
+        """Change one user-facing setting and persist it."""
+        if getattr(self._settings, name) == value:
+            return
+        self._settings = replace(self._settings, **{name: value})  # type: ignore[arg-type]
+        try:
+            self._store.save(self._settings)
+        except OSError:
+            log.warning("Could not persist the settings", exc_info=True)
+        self.settings_changed.emit()
 
     def preflight(self) -> None:
         """Surface a missing ffmpeg at startup instead of on the first run."""
@@ -131,6 +150,8 @@ class Controller(QObject):
     @Slot(object)
     def _on_succeeded(self, track: Track) -> None:
         if self.state.active:
+            self._history.add(track)
+            self.history_changed.emit()
             self._machine.succeed(track)
 
     @Slot(object)
