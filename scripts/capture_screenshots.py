@@ -44,6 +44,7 @@ from shazam_desktop.recognition.models import Track
 from shazam_desktop.settings.config import SettingsStore
 from shazam_desktop.state import Phase, State
 from shazam_desktop.ui.accessibility import SystemPreferences
+from shazam_desktop.ui.buttons import TabButton
 from shazam_desktop.ui.result import CopyField
 from shazam_desktop.ui.source_menu import SourceMenu
 from shazam_desktop.ui.window import MainWindow
@@ -202,6 +203,15 @@ def run(output: Path) -> None:
         ],
     ]
 
+    # Sample history, so the History tab has something to show.
+    for title, artist in (
+        ("Paper Lanterns", "Mira Vale"),
+        ("Slow Orbit", "The Quiet Orchestra"),
+        ("Neon Harbor", "The Paper Satellites"),
+    ):
+        controller._history.add(Track(title, artist, None))
+    controller.history_changed.emit()
+
     window.present()
     for dark in (False, True):
         window.set_dark(dark)
@@ -225,6 +235,16 @@ def run(output: Path) -> None:
         copied = composite(window, dark)
         copied.save(str(output / f"result-copied-{suffix}.png"))
         shots.append(("result-copied", copied))
+
+        window.apply_state(State(Phase.IDLE))
+        tabs = {tab.text(): tab for tab in window.findChildren(TabButton)}
+        for name in ("History", "Settings"):
+            tabs[name].click()
+            settle(450)
+            image = composite(window, dark)
+            image.save(str(output / f"{name.lower()}-{suffix}.png"))
+            shots.append((name.lower(), image))
+        tabs["Identify"].click()
 
         menu = SourceMenu(controller)
         menu.refresh()
