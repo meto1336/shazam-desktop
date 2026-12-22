@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 
 from shazam_desktop.controller import Controller
 from shazam_desktop.errors import ErrorKind
@@ -147,11 +147,12 @@ def test_clearing_the_history_takes_two_clicks(window: MainWindow) -> None:
     assert not view.clear_button.isVisible()
 
 
-def test_source_menu_opens_in_the_middle_of_the_window(window: MainWindow) -> None:
+def test_source_menu_opens_centred_below_the_window(window: MainWindow) -> None:
+    window.move(100, 50)  # leave room below, or Qt moves the popup to keep it on screen
     window._open_source_menu()
     menu = window._menu
-    centre = window._body.mapToGlobal(window._body.rect().center())
-    offset = menu.geometry().center() - centre
-    assert abs(offset.x()) <= 1
-    assert abs(offset.y()) <= 1
+    body = window._body
+    below = body.mapToGlobal(QPoint(body.width() // 2, body.height()))
+    assert abs(menu.geometry().center().x() - below.x()) <= 1
+    assert menu.geometry().top() >= below.y()
     menu.close()

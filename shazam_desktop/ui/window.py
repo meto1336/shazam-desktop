@@ -469,8 +469,8 @@ class MainWindow(QWidget):
     def _open_source_menu(self) -> None:
         self._menu.refresh()
         size = self._menu.sizeHint().expandedTo(self._menu.minimumSize())
-        centre = self._body.mapToGlobal(self._body.rect().center())
-        self._menu.popup(centre - QPoint(size.width() // 2, size.height() // 2))
+        below = self._body.mapToGlobal(QPoint(self._body.width() // 2, self._body.height() + 8))
+        self._menu.popup(below - QPoint(size.width() // 2, 0))
 
     # ------------------------------------------------------------------ Qt events
 
