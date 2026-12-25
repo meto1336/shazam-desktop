@@ -152,6 +152,9 @@ machine in `state.py`).
 
 ## Build the binaries
 
+On Windows, `packaging/installer.nsi` wraps the built .exe in a per-user installer with a Start
+menu entry and an uninstaller (NSIS; the command is at the top of the script).
+
 CI (`.github/workflows/build.yml`) runs ruff, mypy and pytest, builds the three binaries, runs
 `--self-check` on each (Qt and ShazamAPI imports, bundled ffmpeg/ffprobe, offscreen Qt start)
 and, for a `v*` tag, publishes a release with `SHA256SUMS`. Code signing and notarization are
